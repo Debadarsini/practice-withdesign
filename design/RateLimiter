@@ -1,0 +1,100 @@
+Requirements
+
+        Given a lmit - limit the user /ip /or whatever the grain is
+        Negilgible latency addiition + negligible extra resource usage
+        Highly Available
+        Distributed
+
+
+        Where to put rate limiter
+            - Client - not reliable - becuase not distributed.. not a lot in controll
+            - Server - again single server
+            -
+
+
+            It can be middle layer between client and api
+
+
+            client -> rate limit service -> api server
+
+
+            API gateway is common place to implement rate limiter for most companies
+
+            API gateways are responsible for
+                - authn/authz
+                - ssl termination
+                - rate limit
+                - static content
+                - ddos protector
+                - ip whitelisting
+
+
+           Rate limit algos
+                - Fixed window counter
+                - Sliding window log
+                - Sliding window counter
+                - Token bucket
+                - Leaky bucket
+
+
+                Token bucket - bucket is of fixed size. Tokens are filled at regular interval, once the bucket is full,
+                it doesnt get filled
+
+                Generally different buckets for different apis
+
+                Leaky bucket - is similar to token bucket , only its queue of fixed size , request is dropped when queue is full
+                Dis - Burst of requests fills uo the bucket
+
+                Fixed window - divided into fixed slot - cons - spike in traffice , edge can detroriate system
+
+                Sliding log - keep log of timestamps - if log size within linmit - allow -- if not within limit - reject
+                        - then if a request comes of different time window - old time requests are removed -
+                            say window is from 1:00 to 1:10 - limit is 2 - 1:01 , 1:03 is allowed but 1:04 is rejected becuase of limit
+                            now one more request comes at 1:11, then old reqyests 1:01 and 1:03 is remove and 1:11 is allowed , new window
+                            1:11 to 1:21
+
+
+               Sliding windiw count
+                    if limit is 7
+                        Current window count + previous window count * overalp % - if it is less than limit allow
+                        if previous window has 5 reuests
+                        current window has 3
+                        3rd comes at 30% position = 3+ 5*.7 = 6.5
+
+
+               Rate limit
+                    - using a database support such high concur might be diffic
+                    - using a cache Redis
+                            - with incr n expire
+                            incr increases the count expire sets a limit to expire
+
+
+               Rate limiting rules
+
+                Entity
+                    API/
+                    which api
+
+                       Rate limit
+                        unit : minute
+                           requests per unit : 5
+
+
+                           Header - ratelimitremaning - reamian
+                            ratelimir limyt
+                               retry after - no of secinds to waut before
+
+
+                     Client -> Aoi gatway -> Rate limiter -> success - api server
+                                                Ratelikite - fetch rule - evaluate allow /drop
+
+
+
+                              counter increase lua script n sorted sets in redis
+
+
+                      Monitorinf
+
+                        to be affective
+
+

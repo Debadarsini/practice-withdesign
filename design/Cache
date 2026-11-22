@@ -1,0 +1,40 @@
+
+
+
+        Redis
+            Runs all command on a single thread
+            Everything on memory
+            OS listens to all socket ,
+            Redis thread is non blocking, once the payload is ready in one socket
+            Its added to queue - one thread processes n next payload
+
+            Redis divides keyspaces to 16,250 something slots
+            Keys falll into one of these
+            Depending upon the keys , n adding some buffer on ram , you choose no of master
+            Then it has replcias
+            Asyn replication happens
+            OS cache writtern at regular internal
+
+            Redis supports many ds types
+
+
+        Hot key handling
+            - read path - u can cache some in app.
+            - write or refresh - path coalsece
+
+        Eviction
+            most frequent ly used as LFU
+
+
+            Cache Refresh
+
+                - through CDC
+                - Cache aside - during read wuth ttl + jitter
+                 - Refres-ahead - hits a key whose ttl remains 20% threshold
+                    async worker refreshes  from th db
+
+
+          Redis bus share heartbeat every secind -- that around 2kb
+          1000 node can be master
+
+          good balance to have 16 234 - 2^14 slots

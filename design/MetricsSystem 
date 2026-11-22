@@ -1,0 +1,165 @@
+
+
+1. Enterprise
+2. Or One company
+
+
+Ehterprisen
+    - multi tennat
+
+
+    1. Collect metrics
+    2. Store n retain metrics
+    3. Retrive - aggregate
+    4. Alerting
+    5. Display dashboard
+
+
+    High Available
+    Low latency
+    Low storage cost
+
+
+    Containers -> collector _> queue -> consumer -> metrics storage ->
+                                                                    - query service - alerting
+                                                                                    - dashboardig
+
+
+    Calculation
+
+    Capacity estimation
+    This is something you should explicitly demonstrate in the interview.
+
+    Let's assume:
+    Parameter	Assumption
+    Machines	100,000
+    Metrics per machine	500
+    Collection interval	10 seconds
+    Tenants	1,000
+
+    Total metric series:
+    \[
+    100,000 \times 500 = 50M
+    \]
+
+    Data points per second:
+    \[
+    50M / 10 = 5M
+    \]
+
+    Daily data points:
+    \[
+    5M \times 86400 = 432B
+    \]
+
+    If each point occupies approximately 16 bytes before indexing and replication:
+    \[
+    432B \times 16 = 6.9TB/day
+    \]
+
+    This is raw data only. Actual storage depends on compression, indexes, metadata, replication and encoding.
+
+    This calculation immediately tells us that we cannot store everything in expensive, high-performance storage indefinitely.
+
+        1. Containers , services
+
+    Storage - few houts - fast storage - few days - disk - few months - cold storage
+    QPS to be supported - no of servers
+
+
+    Collector - Agents running each machine
+        - collect - aggregate every 10 second
+        - call remote end point for storage
+        pull vs push
+            in pull collector has to know whole lot abt different end pts etc
+
+    Storage
+        - Sharded by zone or whatever
+
+    Data model
+            - Metrics Name
+            - Tags - key:values
+            - timestamp: value - tuples \
+
+
+            Index on tags  - these tags can be huge over time - building index over time takes a lot of space
+            HIgh cardinality queries become very difficult to manager
+            if aggregator n storage are seperate . it becomes a huge problem .. redistribution .. recalculatoon
+            instead small incmental calculation
+            Gorilla encoding
+
+            Aggregation
+
+            Downsampling - alsi depning upon time period
+          Queries -> Aggregato -> Storage ( meta data n actula storage)
+
+          Gorilla encoding
+          Your mention of Gorilla is relevant.
+
+          Gorilla is a time-series compression technique that uses:
+          - Delta-of-delta encoding for timestamps.
+          - XOR encoding for floating-point values.
+          It exploits the fact that timestamps usually have regular intervals and consecutive metric values often have similar bit patterns.
+
+    Alerting
+        AlertingConfiguration
+
+            Alert - query
+            Sustain period
+            Notification rule s
+
+    Dashboarding
+        - visibility
+
+
+        Alert Manager continous loop -> cache (alert cinfig) -> kafka -> alert consumer - emal
+
+
+
+        Metric collection
+        You mentioned agents running on each machine. This is a good starting point.
+
+        For example:
+        - Node agent collects CPU, memory, disk and network metrics.
+        - Container agent collects container-level metrics.
+        - Application instrumentation exposes application-specific metrics.
+        Pull vs push
+        Pull model	Push model
+        Collector scrapes endpoints	Applications/agents send metrics
+        Centralized collection control	Decentralized collection
+        Easier target discovery	Useful for short-lived workloads
+        Requires endpoint discovery	Requires reliable ingestion endpoint
+        Scraping failures are visible	Buffering/retry needed at sender
+
+        Examples:
+        - Prometheus predominantly uses pull.
+        - StatsD-style systems commonly use push.
+        My recommendation: Support both. Use agents for host and container metrics, and support push ingestion for applications and external integrations.
+        Agent responsibilities
+        - Collect metrics at a configured interval (say 10 seconds).
+        - Batch and compress data.
+        - Perform limited local aggregation.
+        - Maintain a local buffer during network failures.
+        - Retry with backoff.
+        - Attach metadata: tenant, host, region, service, environment.
+        One important consideration: avoid excessive aggregation at the agent if the platform needs fine-grained raw metrics for later queries.
+
+
+        For a senior-level interview, these are worth preparing:
+        Area	What to discuss
+        Multi-tenancy	Isolation, quotas, noisy-neighbour prevention
+        Fault tolerance	Agent failures, queue failures, storage failures
+        Backpressure	Queue growth, ingestion throttling, load shedding
+        Data correctness	Duplicate, late and out-of-order metrics
+        Consistency	Eventual consistency and query freshness
+        Security	Authentication, RBAC, tenant-level access
+        Reliability	Replication, failover, disaster recovery
+        Cost	Retention, compression, downsampling
+        Operations	Monitoring the monitoring platform itself
+
+
+
+        failure handlings basics- replicate .. pressure /load - throttler , circuit breaker -- p99.99latency - hedging --- huge storage - sharding.. pressure - auto scale n shedding .. these are generally eventual consistency systems.. out of order metrics is tricky .. lose it after few seconds.. - upto 2 minutes may be use time to order it.. security - auth/authz on both query n write path because of tenancy --- multiple tenancy - different type of system -- separate or shared... if shared .. attributte/row level access control .. anything missing... dr - is expensive for metrics.. lost data lost.. failover the service to another zone or region metrics set up .. gorilla.. cold storage ..
+
+
+        out of order .. depends upon when ur compacting ur segment .. beyond that window discard..gi

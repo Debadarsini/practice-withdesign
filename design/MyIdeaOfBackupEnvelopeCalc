@@ -24,7 +24,7 @@ Assume text - 100KB
     Video - 10 MB
 
     Keeping this in mind
-
+    1 day 10000ms
 
     Take no of users - daily - take in millions so calculations become easy
         Request size
@@ -41,5 +41,5 @@ Assume text - 100KB
     Miultiple the storage by 3 - for replication
 
 
-
+1 day is 10^5 seconds
 

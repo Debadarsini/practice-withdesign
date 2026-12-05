@@ -1,0 +1,453 @@
+
+
+Pay coming flow
+
+Settlement flow
+
+
+  Ecoomer/Service - Generats a payment event -> payment servuce -> payment order -> executo -> strip/razorpay - visa
+
+  PaymentService - ledger - DB
+  Payment Servuce - Wallet - db
+
+
+  Ledger keeps a record of every transactipon
+
+  When a user pays selle r $1, we record it as debit $1 from the user and credit $1 to the seller
+
+
+  Wallet optional - it keeps the valance user has
+
+
+ payment
+
+ buyer info - the information of the buyer
+ checkout id  - a global unique id of this chexk out
+
+ credit card info - this is gnerally psp has
+ payment orders - payment orders i dont think so required
+ amount -
+
+
+ Payment detaik
+
+ id
+ buyer infor
+
+ credit card doen
+ Order id
+ Payment status
+
+ Order
+ id
+ List<Itemlist> - item , seller , price , final price
+
+
+ Payment Order
+
+ ayment order id
+ buyer accoun
+ amoynt c\
+ currenct
+ checkout id
+ payment order sattu sledge updated
+ wa;;ert update
+
+ Ledger
+
+ Accoybr  Debit  Credit
+ Buyer      1
+ Seller          1
+
+
+ Not store credit card infor.. depend upon psp .. otherwise complaince need to be followed
+
+
+ There is reconcilliation flow
+    - payment failed
+    - payment inprohres
+
+
+    Checkout - payment service - payment registration - psp - with all details and redirect page
+        id generated -- request back eurl send to payment servic e
+        payment service - saves this added - changes status from payment started to registered
+        theb token/uuid recice - once
+        psp - once payment done -c alls redirect page
+
+
+        Idempotency -
+            by disabling the page
+            then unique id shared both on client n server
+
+
+
+# **1. Overall payment architecture**
+
+First, distinguish three different concepts:
+
+- **Payment:** Did the buyer successfully pay?
+- **Ledger:** Who owns how much money, and what financial transactions occurred?
+- **Settlement:** When and how does money actually move to the seller's bank account?
+
+**E-commerce / Checkout Service**
+
+Buyer · Items · Seller · Price
+
+**Payment Service**
+
+Creates payment order · Tracks payment state
+
+**Payment Gateway / PSP**
+
+Razorpay / Stripe → Card network → Issuing bank
+
+**Payment Result**
+
+Webhook / callback / status verification
+
+**Ledger Service**
+
+Debit / credit entries
+
+**Wallet / Balance**
+
+Available balance projection
+
+**Settlement Service**
+
+Seller payout · Bank transfer · Reconciliation
+
+# **2. Understand the entities**
+
+You have identified most of the entities. I'd structure them as follows.
+
+### **A. Checkout**
+
+Represents the buyer's intention to purchase.
+
+```
+Checkout
+--------
+checkout_id       UUID
+buyer_id
+items[]
+total_amount
+currency
+status
+created_at
+```
+
+Example:
+
+Buyer purchases:
+
+- Item A from Seller X: $0.60
+- Item B from Seller Y: $0.40
+
+Checkout total = $1.
+
+The checkout ID is globally unique and helps correlate all subsequent operations.
+
+### **B. Payment**
+
+Represents the actual attempt to collect money.
+
+```
+Payment
+-------
+payment_id
+checkout_id
+buyer_id
+amount
+currency
+payment_status
+psp_reference
+created_at
+updated_at
+```
+
+Possible statuses:
+
+- CREATED
+- PENDING
+- AUTHORIZED
+- CAPTURED
+- FAILED
+- REFUNDED
+
+One important distinction: a checkout can have multiple payment attempts. For example, the buyer's first card may fail and the second may succeed.
+
+### **C. Payment Order**
+
+
+A payment order is generally useful. It represents a payment instruction or collection obligation created for the PSP.
+
+```
+PaymentOrder
+------------
+payment_order_id
+payment_id
+buyer_account
+amount
+currency
+psp
+psp_order_reference
+status
+idempotency_key
+created_at
+```
+
+Why separate it from Payment?
+
+Because a single logical payment may involve multiple PSP attempts, retries or payment instruments.
+
+For example:
+
+```
+Checkout-123
+    |
+    +-- Payment-123
+           |
+           +-- PaymentOrder-1
+           |       +-- PSP attempt: Card A (FAILED)
+           |
+           +-- PaymentOrder-2
+                   +-- PSP attempt: Card B (SUCCESS)
+```
+
+The exact relationship depends on the PSP integration and your payment domain model. You can also model a separate PaymentAttempt entity.
+
+### **D. Ledger**
+
+This is the most important financial entity.
+
+A ledger records every financial movement using double-entry accounting.
+
+Suppose Buyer pays $1 to Seller.
+
+| Account                | Debit | Credit |
+| ---------------------- | ----- | ------ |
+| Buyer account          | $1    |        |
+| Seller payable account |       | $1     |
+
+The sum of debits must equal the sum of credits.
+
+For a marketplace, however, you need to think about the PSP and settlement process.
+
+A more realistic example:
+
+Buyer pays $100. Marketplace charges $5 commission.
+
+| Account                        | Debit | Credit |
+| ------------------------------ | ----- | ------ |
+| PSP clearing account           | $100  |        |
+| Seller payable account         |       | $95    |
+| Marketplace commission account |       | $5     |
+
+This is a simplified accounting example assuming the PSP clearing account represents the collected funds. Actual accounting depends on when funds are captured and the applicable accounting policies.
+
+The ledger should be immutable. Never update an old transaction to correct it. Create a compensating transaction.
+
+### **E. Wallet**
+
+Your understanding is correct: a wallet is optional.
+
+The ledger is the source of truth. A wallet is typically a convenient representation of an account's current balance.
+
+For example:
+
+```
+Wallet
+------
+account_id
+available_balance
+pending_balance
+currency
+version
+```
+
+The wallet can be updated asynchronously from ledger events or maintained transactionally with ledger postings.
+
+Important: if a buyer's wallet is used to pay, you need to reserve or debit funds atomically to prevent concurrent double spending.
+
+# **3. End-to-end payment flow**
+
+Let's walk through the actual transaction.
+
+1. **Buyer initiates checkout**
+
+   E-commerce service creates a checkout with a unique checkout ID and amount.
+2. **Payment Service creates payment**
+
+   Generates payment ID and payment order. Uses an idempotency key to prevent duplicate payment creation.
+3. **Register with PSP**
+
+   Payment Service calls Stripe/Razorpay with amount, currency, order reference and return/callback information.
+
+   PSP returns a PSP order reference and checkout token/client secret or payment URL.
+4. **Buyer completes payment**
+
+   Buyer enters card details on the PSP-hosted page or PSP-controlled payment component.
+
+   Card details should not be stored by your service. Use PSP tokenization and appropriate PCI DSS controls.
+5. **PSP processes payment**
+
+   Card network and issuing bank authorize the transaction. Capture may happen immediately or separately.
+6. **PSP sends webhook**
+
+   Payment Service receives an asynchronous notification of the result.
+
+   Verify the webhook signature and deduplicate events.
+7. **Payment status updated**
+
+   Payment Service transitions the payment to CAPTURED or another appropriate state after validating the PSP result.
+8. **Ledger posting**
+
+   Create balanced debit and credit entries. Ensure that posting is idempotent.
+9. **Seller settlement**
+
+   Seller's payable balance is eventually paid out according to the settlement schedule.
+
+# **4. Your redirect and callback understanding**
+
+There is an important distinction between the redirect and the webhook.
+
+## **Payment lifecycle**
+
+**1. Client → Payment Service**
+
+Create payment request with checkout ID and idempotency key.
+
+**2. Payment Service → PSP**
+
+Register payment and receive PSP order reference / payment session token.
+
+**3. Buyer → PSP**
+
+Buyer completes authentication and payment.
+
+**Redirect**
+
+Browser returns to merchant's success/failure page.
+
+**Webhook**
+
+PSP server notifies Payment Service of payment result.
+
+**4. Payment Service verifies and updates state**
+
+Webhook is verified; if necessary, query PSP directly for authoritative status.
+
+The critical point:
+
+**Never trust the browser redirect as proof of payment.**
+
+The buyer could manipulate the redirect URL or close the browser before the callback completes.
+
+The server-side webhook, verified against the PSP, is the reliable asynchronous signal. If webhook delivery is delayed, you can query the PSP.
+
+# **5. Idempotency: Your understanding is partially correct**
+
+You mentioned disabling the page and sharing a unique ID between client and server.
+
+Disabling the page is a UX improvement, not a correctness guarantee.
+
+Consider:
+
+1. Buyer clicks Pay.
+2. Server receives request.
+3. Server creates a payment.
+4. Network times out before client receives response.
+5. Buyer clicks Pay again.
+
+Without idempotency, you may create two payments.
+
+The correct solution:
+
+```
+Client generates:
+idempotency_key = UUID
+
+POST /payments
+{
+    checkout_id: "checkout-123",
+    amount: 100,
+    idempotency_key: "abc-123"
+}
+```
+
+Server:
+
+```
+def create_payment(request):    existing = find_by_idempotency_key(        request.idempotency_key    )    if existing:        return existing    return create_payment_atomically(request)
+```
+
+In production, this needs a database unique constraint and transactional handling of concurrent requests, not just a read-before-write check.
+
+You need idempotency at multiple boundaries:
+
+| Boundary                 | Protection                            |
+| ------------------------ | ------------------------------------- |
+| Client → Payment Service | Prevent duplicate payment creation    |
+| Payment Service → PSP    | Prevent duplicate PSP orders/attempts |
+| PSP → Webhook            | Deduplicate webhook delivery          |
+| Payment → Ledger         | Prevent duplicate financial postings  |
+| Ledger → Wallet          | Prevent duplicate balance updates     |
+| Settlement → Bank        | Prevent duplicate payout instructions |
+
+A unique transaction or posting ID should protect each financial operation.
+
+# **6. Reconciliation: This is a very important missing piece**
+
+Your mention of reconciliation is right. Payment systems cannot depend solely on synchronous calls or webhooks.
+
+Imagine:
+
+- PSP successfully charges buyer $100.
+- PSP sends webhook.
+- Your Payment Service is unavailable.
+- Webhook delivery is delayed or permanently lost.
+
+Your database says PENDING, but the PSP has collected the money.
+
+This creates a financial discrepancy.
+
+You need a reconciliation process.
+
+| Internal state | PSP state | Action                        |
+| -------------- | --------- | ----------------------------- |
+| PENDING        | SUCCESS   | Mark captured and post ledger |
+| SUCCESS        | SUCCESS   | No action                     |
+| PENDING        | FAILED    | Mark failed                   |
+| FAILED         | SUCCESS   | Investigate and correct       |
+| SUCCESS        | REFUNDED  | Record refund transaction     |
+| SUCCESS        | Not found | Investigate discrepancy       |
+
+A reconciliation worker periodically:
+
+1. Fetches pending and uncertain payments.
+2. Queries PSP status.
+3. Compares PSP transaction reports with internal payment records.
+4. Identifies mismatches.
+5. Corrects state through controlled, idempotent operations.
+6. Generates alerts for unresolved financial discrepancies.
+
+There is also a separate settlement reconciliation between PSP payouts, seller payable balances and actual bank transfers.
+
+# **7. What I would expect at senior system-design level**
+
+There are five areas I would probe beyond the basic flow:
+
+1. **Exactly-once financial effect:** Distributed systems cannot guarantee exactly-once message delivery. You achieve effectively-once financial posting using idempotency, transactional boundaries and immutable ledger entries.
+2. **Consistency:** Payment status, ledger posting and wallet updates must not be treated as one distributed ACID transaction. Use durable events, transactional outbox/inbox patterns and reconciliation.
+3. **State machine:** Define valid payment transitions. For example, a delayed FAILED webhook must not overwrite an already CAPTURED payment.
+4. **Concurrency:** Two simultaneous payment requests or wallet spends must not cause duplicate charges or negative balances.
+5. **Money correctness:** Use integer minor units (cents/paise) or exact decimal types, never floating-point arithmetic. Keep currency explicit.
+
+**A useful interview question to test your understanding:**
+
+Suppose the PSP successfully charges the buyer $100, your Payment Service receives the webhook and updates payment status to SUCCESS, but crashes before writing the ledger entry.
+
+How would you ensure the financial transaction is eventually recorded exactly once?
+
+This is one of the most important failure scenarios in the entire design.

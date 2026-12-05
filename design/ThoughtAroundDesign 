@@ -1,0 +1,464 @@
+Requirements
+
+Clarification
+
+NFR
+    latency
+    Availbility
+    Durability
+    Scalabiulity
+
+
+ Backup the envelope calculatuo
+
+
+ Product design High Level
+
+
+        APP - CDN
+           EDGE Gateway - API Gateway ( security , dddos
+           Service Discovert
+           LB ->Service -> CAche -> DB
+           Kafka - powers
+                - Search
+                - Downstream processing - Recommendation - feedbuild  - notification
+           Batch Processing - Largse analytics
+
+           Real time analytics - Flink , CH
+
+           I would add three explicit components:
+           1. Orchestration / workflow engine: For multi-step business operations, retries, state transitions and long-running workflows.
+           2. Coordination layer: Locks, leases, leader election, distributed transactions where required.
+           3. Configuration and feature management: Dynamic configuration, feature flags, schema evolution and rollout controls.
+           Not every system needs all three, but you should consciously evaluate them.
+
+
+
+        Data Model
+            crirical
+            Audit fields - Create dt, by , updated by date
+            id
+            tenant
+
+        Cache refresher - read through mostly , ttl with jitters , coalesce
+                Some could be deep cache
+
+         DB - distributed , sharded , replicas
+                consistency over availbility for some use cases - write heavy
+                 Avilbility over read use cases
+
+            Shard key - mostly some if .. which can distribute laod .. or depending upon qieru pattern
+
+
+
+
+
+
+        Security
+
+        Failure domain at each layer
+
+        Alerting , logging and monitoring
+
+
+        AI - now a days - llms in search .. query .. recommendation
+
+    System Desugn
+
+        Control plane
+                - controller
+                - placement
+                - state manager
+                - topology operation
+                metadata
+        Data Plane
+            - dat anode , health , replication
+        Routing Plane - discovery plane
+                - Proxies .. clients
+
+
+        Load shedding ,caching ,
+
+
+        Rate limiter - mostly token bucket , queue bucket with priority
+
+        Scale - horizontally for stateless
+        Stateful - shard n partion
+
+        Few different problesm
+                - Doc editor - char char - publish .. subscribe model
+                - Georgrahy - related - divide into hexagon -- create mapping
+
+        Metric etc
+                Colelctore
+                 Store
+                 Query
+
+
+        1. Requirements and problem framing
+        Before drawing architecture, establish what you are building.
+
+        Functional requirements
+        - Core user journeys and operations.
+        - Read vs write patterns.
+        - Synchronous vs asynchronous operations.
+        - User-facing vs internal workflows.
+        - Multi-tenancy and isolation.
+        - Data ownership and lifecycle.
+        - What is explicitly out of scope?
+        Non-functional requirements
+        Dimension	Questions
+        Latency	p50, p95, p99, p99.9?
+        Availability	99.9%, 99.99%?
+        Durability	Can we lose any committed data?
+        Scalability	Users, QPS, data growth?
+        Consistency	Strong, eventual, causal?
+        Security	Authentication, authorization, encryption?
+        Reliability	Recovery time, recovery point?
+        Cost	Infrastructure and operational cost?
+        Maintainability	Upgradeability, extensibility?
+
+        One thing missing from your list is consistency as an explicit NFR. Don't bury it inside database selection.
+        2. Capacity planning and envelope calculation
+        You have this already, but make it systematic.
+
+        Calculate:
+        - DAU / MAU.
+        - Peak concurrent users.
+        - Read QPS and write QPS.
+        - Peak-to-average traffic ratio.
+        - Read/write amplification.
+        - Average and maximum payload size.
+        - Storage growth per day/year.
+        - Replication overhead.
+        - Network bandwidth.
+        - Cache memory requirements.
+        - Number of partitions/shards.
+        - Compute requirements.
+        - Cost envelope.
+        For example:
+        \[
+        Storage = Writes/sec \times AvgSize \times 86400 \times Retention
+        \]
+
+        Then account for replication, indexes, compaction and metadata.
+
+        Important: Calculate peak capacity, not just average capacity. Also consider uneven distribution and hot tenants.
+
+
+        4. Data architecture and modelling
+        Your data model section needs more depth.
+
+        Think about:
+        - Entity relationships.
+        - Primary keys and unique constraints.
+        - Partition keys and shard keys.
+        - Access patterns and query patterns.
+        - Indexes and secondary indexes.
+        - Data ownership.
+        - Schema evolution and backward compatibility.
+        - Soft deletes and retention.
+        - Audit fields and versioning.
+        - Idempotency keys.
+        - Transaction boundaries.
+        One important addition: Data consistency across services.
+
+        For example:
+        - Transactional outbox.
+        - CDC.
+        - Sagas.
+        - Eventual consistency.
+        - Deduplication.
+        - Replay and reconciliation.
+        This is particularly important in payment, order, booking and inventory systems.
+
+
+        5. Distributed systems fundamentals
+        This is where I would expand your framework significantly.
+        Area	What to consider
+        Partitioning	Sharding, consistent hashing, rebalancing
+        Replication	Sync vs async, quorum, leader/follower
+        Consistency	Strong, eventual, causal, read-your-writes
+        Coordination	Leader election, leases, fencing tokens
+        Transactions	2PC, sagas, atomicity boundaries
+        Messaging	At-least-once, at-most-once, effectively-once
+        Ordering	Partition ordering, sequence numbers
+        Idempotency	Deduplication, retry safety
+        Backpressure	Queues, throttling, load shedding
+        Recovery	Failover, replay, repair, reconciliation
+
+        You should also explicitly think about:
+        - Split brain.
+        - Network partitions.
+        - Clock skew.
+        - Out-of-order events.
+        - Duplicate events.
+        - Poison messages.
+        - Consumer lag.
+        - Data corruption.
+        - Cascading failures.
+        These are often what distinguish a reasonable design from a robust distributed system.
+
+        6. Control plane, data plane and routing plane
+        This is a particularly good part of your framework. Keep it.
+        Control plane
+        - Controller / reconciliation loop
+        - Placement and scheduling
+        - State manager
+        - Metadata management
+        - Topology changes
+        - Configuration management
+        - Cluster membership
+
+        Data plane
+        - Data nodes
+        - Request execution
+        - Replication
+        - Health checks
+        - Storage and retrieval
+        - Background compaction / maintenance
+
+        Routing / Discovery plane
+        - Service discovery
+        - Proxies
+        - Client-side routing
+        - Load balancing
+        - Topology-aware routing
+        - Stale metadata handling
+
+        One more thing: ask how control-plane failures affect the data plane.
+
+        For example:
+        - Can existing traffic continue if the control plane goes down?
+        - Can clients operate with stale topology?
+        - How are topology changes made safely?
+        - What happens during controller failover?
+        - How do you prevent conflicting controllers?
+        This is a very important senior-level design consideration.
+        7. Performance and scaling
+        You already have caching, load shedding and rate limiting.
+
+        Expand into these categories:
+
+        Caching
+        - Cache-aside, read-through, write-through.
+        - TTL and jitter.
+        - Request coalescing.
+        - Negative caching.
+        - Cache invalidation.
+        - Hot key management.
+        - Multi-level caching.
+        - Stampede protection.
+        Scaling
+        - Horizontal scaling of stateless services.
+        - Sharding and partitioning of stateful systems.
+        - Autoscaling.
+        - Hot partition mitigation.
+        - Tenant isolation.
+        - Adaptive concurrency.
+        - Queue-based load levelling.
+        Traffic management
+        - Token bucket.
+        - Leaky bucket.
+        - Priority queues.
+        - Admission control.
+        - Circuit breakers.
+        - Retries with exponential backoff and jitter.
+        - Hedged requests.
+        - Graceful degradation.
+        8. Failure handling and resilience
+        This deserves its own section rather than being scattered across components.
+
+        Think through failures at every layer.
+        Layer	Potential failure	Mitigation
+        Client	Network timeout	Retry, idempotency
+        Gateway	Overload	Rate limiting, shedding
+        Service	Crash	Health checks, failover
+        Cache	Unavailable	DB fallback, bounded load
+        Database	Node failure	Replication, failover
+        Kafka	Broker failure	Replication, reassignment
+        Consumer	Crash	Offset management, replay
+        Region	Outage	DR, regional failover
+        Control plane	Controller failure	Leader election, HA
+
+        Add two critical concepts:
+        - Blast radius: How much of the system can one failure affect?
+        - Failure isolation: Bulkheads, tenant isolation, cell-based architecture, independent failure domains.
+        Also define:
+        - RTO: Recovery Time Objective.
+        - RPO: Recovery Point Objective.
+        - Backup and restore strategy.
+        - Disaster recovery.
+        - Data repair and reconciliation.
+        9. Observability and operations
+        You have metrics, collectors, storage and query. Expand it into the operational lifecycle.
+        Observability
+        Metrics
+        Prometheus
+
+        Logs
+        Centralized logs
+
+        Traces
+        Distributed tracing
+
+
+
+        Operational mechanisms
+        - SLI / SLO / error budgets.
+        - Alerting and escalation.
+        - Capacity forecasting.
+        - Anomaly detection.
+        - Root cause analysis.
+        - Runbooks and automation.
+        - Deployment health.
+        - Cost observability.
+
+        A senior design answer should explain not just how you detect an issue, but how you diagnose and recover from it.
+        10. Security and governance
+        You have security as a heading, but make sure you cover:
+        - Authentication and authorization.
+        - RBAC / ABAC.
+        - Service-to-service identity.
+        - Encryption at rest and in transit.
+        - Secrets management and rotation.
+        - Tenant isolation.
+        - Data classification and privacy.
+        - Audit trails.
+        - Compliance and data residency.
+        - Supply-chain security.
+        11. Deployment and lifecycle management — missing from your framework
+        This is one of the bigger omissions.
+
+        Think about:
+        - Blue-green deployments.
+        - Canary releases.
+        - Shadow traffic.
+        - Feature flags.
+        - Schema migrations.
+        - Backward and forward compatibility.
+        - Rollback strategy.
+        - Version skew.
+        - Online upgrades.
+        - Zero-downtime migrations.
+        - Capacity during deployment.
+        - Fleet-wide rollout and safety checks.
+        For infrastructure systems, this is especially important. A system that works perfectly at steady state but cannot be safely upgraded is not production-ready.
+        12. AI-specific considerations
+        Since you have AI in your framework, I would treat it as an optional architecture extension rather than automatically adding LLMs to every design.
+
+        For an AI-powered system:
+        - Model selection and routing.
+        - RAG and vector search.
+        - Embedding generation and indexing.
+        - Context management.
+        - Prompt/version management.
+        - Model serving and GPU capacity.
+        - Token and inference cost.
+        - Streaming responses.
+        - Guardrails and authorization.
+        - Evaluation and quality measurement.
+        - Model fallback.
+        - Feedback and continuous evaluation.
+        - Agent state and tool execution.
+
+        My recommended final system design checklist
+        I would condense your entire thinking into this sequence. This is what I would mentally run through in an interview.
+        System Design Master Framework
+        1. Requirements and scope
+
+           Functional requirements, use cases, actors, boundaries.
+        2. NFRs and capacity planning
+
+           Latency, availability, consistency, durability, QPS, storage, bandwidth, cost.
+        3. Product architecture
+
+           APIs, service boundaries, request flows, synchronous and asynchronous paths.
+        4. Data architecture
+
+           Data model, access patterns, storage, indexing, partitioning, consistency.
+        5. Distributed systems
+
+           Replication, consensus, transactions, messaging, ordering, idempotency.
+        6. Control / data / routing planes
+
+           Controllers, topology, metadata, placement, routing, reconciliation.
+        7. Performance and scaling
+
+           Caching, concurrency, load balancing, rate limiting, autoscaling.
+        8. Reliability and resilience
+
+           Failure modes, isolation, failover, DR, RTO/RPO, recovery.
+        9. Security and governance
+
+           Identity, authorization, encryption, isolation, compliance.
+        10. Observability and operations
+
+            Metrics, logs, traces, SLOs, alerts, runbooks.
+        11. Deployment and evolution
+
+            Migration, upgrades, compatibility, rollout, rollback.
+        12. Trade-offs and evolution
+
+            Cost, complexity, alternatives, bottlenecks, future growth.
+
+        One more thing: what I would change in your interview approach
+        Don't try to discuss all 12 dimensions in every interview. That will make the answer generic and checklist-driven.
+
+        Instead, use three levels of depth:
+        Level	What you should demonstrate
+        Product design	Requirements, APIs, data model, architecture, user journeys
+        Distributed systems	Consistency, partitioning, replication, concurrency, failure handling
+        Senior leadership	Trade-offs, operational ownership, cost, evolution, organizational boundaries
+
+        For example, when designing a metrics platform, you should naturally go deeper into ingestion throughput, cardinality, out-of-order events, retention, compaction, query patterns and multi-tenancy.
+
+        When designing a collaborative document editor, you should go deeper into conflict resolution, OT/CRDT, ordering, presence and synchronization.
+
+        My biggest recommendation: Build a habit of asking yourself three questions for every component you draw:
+        1. What happens when it fails?
+        2. What happens when it scales 10x?
+        3. How do we operate, upgrade and evolve it without disrupting users?
+        Those three questions will take your existing framework from a component-oriented design to a production-grade, senior-level system design approach.
+
+
+
+        This review
+
+        System Design Master Framework
+        1. Requirements and scope
+
+           Functional requirements, use cases, actors, boundaries.
+        2. NFRs and capacity planning
+
+           Latency, availability, consistency, durability, QPS, storage, bandwidth, cost.
+        3. Product architecture
+
+           APIs, service boundaries, request flows, synchronous and asynchronous paths.
+        4. Data architecture
+
+           Data model, access patterns, storage, indexing, partitioning, consistency.
+        5. Distributed systems
+
+           Replication, consensus, transactions, messaging, ordering, idempotency.
+        6. Control / data / routing planes
+
+           Controllers, topology, metadata, placement, routing, reconciliation.
+        7. Performance and scaling
+
+           Caching, concurrency, load balancing, rate limiting, autoscaling.
+        8. Reliability and resilience
+
+           Failure modes, isolation, failover, DR, RTO/RPO, recovery.
+        9. Security and governance
+
+           Identity, authorization, encryption, isolation, compliance.
+        10. Observability and operations
+
+            Metrics, logs, traces, SLOs, alerts, runbooks.
+        11. Deployment and evolution
+
+            Migration, upgrades, compatibility, rollout, rollback.
+        12. Trade-offs and evolution
+
+            Cost, complexity, alternatives, bottlenecks, future growth.

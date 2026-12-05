@@ -1,0 +1,357 @@
+Storare three broad categories
+
+
+Block Storage - SDD and HDD attached to servers are called block storage.RBS and NFS also a re block storage . Servers
+can format raw block and use as file system
+File Storage - Build on top of block storage - provide files and directories abstraction. Servers using file storage do not
+have to deal with complexity of managing blocks  ..stores in a hierarchial strurctyre
+Object STorage - New ... makes very delibrate trade off to scarifice performance for high durability and scale. It
+targets cold data ..mainly used for archieval n backup ..stores all data in flat structure
+
+
+S3
+
+Components
+
+Bucket
+Object
+Versioning
+UNI
+
+SLA -- 10 9s
+
+Main functionality
+
+Bucket Creation
+Object upload and download
+Versuoning
+Listing objects
+
+nfr
+
+10PB kind syooort
+
+Durability 6 9s
+availbility 4 9s
+
+
+ObjectStorageClient - Chunk data
+        - upload
+
+        Object Metdata
+            Object Id
+            Object CHunk Locations
+            ObjectPath
+            Version
+            AuditFields ( create dt , by , updated dt , updateb y )
+
+       Bucket Metatda
+        Bucket Id
+        Bucket Name
+        Bucket Path
+                    AuditFields ( create dt , by , updated dt , updateb y )
+
+
+        ObjectBucket
+
+            Bucket Id
+            ObjectId
+                        AuditFields ( create dt , by , updated dt , updateb y )
+
+
+
+        Partitioned /Sharded by - Objec t - ObjectId
+        Bucket - Bucket Id
+        ObjectBucket - BucketId n ObjectId
+
+        Multi tenancy - Authentication
+
+        Access Contor
+            Buckey
+            TenanbtOd
+            TenantName
+
+        Server
+            AvailableServer
+
+
+        ChunkUploader
+             - findServer
+              - Replicate
+
+        DataStoreService
+                Upload ( objectId, bucketId , multipart1)
+                Download
+
+
+         Load -ApiServver - Auth
+                    -> Mertdata Serrvice
+                    -> Actual Storage
+
+          Dowload - getObject UUUID or ui path to client
+                - then client downlaod the file from that path
+
+
+          DataStore - has routing - which gives location of data node
+                - placement service - which finds data node which is empty - places n repliciare
+
+           Control plane - contonusly monitors the health of each node
+                    - make sure cluster state is maintaienr.. replica replaced .. added
+                    - not eboyf capaciry adds more node
+                    - rebalances
+
+           Data Plane
+                - data node - stores data - side car containers emirt metrics health
+                - otehr auxiliary operatio ..
+
+
+            Writes - strong consistency - raft or paxos protocol implemented among three data dnodes
+
+
+            Placement or routing enginer - decides node by the shard id - user/tenatn/bucket/object based -
+
+
+            File systems inode size is fixed - metadata abt actual storage
+            so we cannot have small file s
+            Chunk size needs to be arpnd 4kb
+
+            object
+
+            ibject id
+            file nanme
+            start offset object size '
+
+            5. Chunking and storage
+            You mentioned 4 KB chunks. I'd change this.
+
+            4 KB is a common filesystem block size, not a suitable default object-storage chunk size.
+
+            For large-scale object storage, chunks can be several MB or larger depending on the implementation.
+
+
+
+
+            Illustrative: each node holds a copy of every chunk.
+
+            In practice, you can also use erasure coding to reduce storage overhead.
+            - Replication: simpler, faster recovery and reads, but higher storage cost.
+            - Erasure coding: lower storage overhead, but more computational and network complexity during reconstruction.
+            For example, a 6+3 erasure coding scheme stores six data fragments and three parity fragments. It can tolerate up to three fragment failures, subject to placement across independent failure domains.
+
+
+            Bucket metadata
+            Field	Purpose
+            BucketId	Unique bucket ID
+            TenantId	Ownership
+            BucketName	User-facing name
+            Region	Placement boundary
+            VersioningEnabled	Versioning configuration
+            CreatedAt	Audit
+
+            Object metadata
+            Field	Purpose
+            ObjectId	Internal unique identifier
+            BucketId	Parent bucket
+            ObjectKey	User-facing object path
+            VersionId	Object version
+            Size	Object size
+            Checksum	Integrity validation
+            ChunkManifest	Chunk locations
+            State	Pending / committed / deleted
+            CreatedAt	Audit
+
+            Chunk manifest
+
+            This is something missing from your design.
+            Field	Purpose
+            ChunkId	Unique chunk
+            ObjectId	Parent object
+            ChunkIndex	Ordering
+            Offset	Starting byte
+            ChunkSize	Size
+            ReplicaLocations	Physical locations
+            Checksum	Integrity
+
+
+            Review of your six answers
+            1. Node failure and replica recovery
+            Your answer is correct.
+            - Control plane continuously monitors node health.
+            - Detects failed nodes.
+            - Identifies under-replicated chunks.
+            - Selects replacement nodes.
+            - Streams data from healthy replicas.
+            - Updates placement metadata after successful recovery.
+            One important question: How do you prevent the recovery process from overwhelming healthy nodes?
+
+            I'd expect:
+            - Rate-limited background replication.
+            - Prioritisation based on replication deficit.
+            - Network and disk bandwidth budgets.
+            - Avoid rebuilding too many replicas simultaneously.
+            - Placement across different racks / availability zones.
+            Also, distinguish a temporarily unreachable node from a permanently failed node. Otherwise, network partitions can trigger unnecessary replica rebuilds.
+            2. Resuming a 100 GB upload
+            Good answer. You're describing multipart upload with resumability.
+
+            Your flow:
+            1. Client initiates upload with total size and chunk configuration.
+            2. Server creates an upload ID.
+            3. Client uploads individual chunks.
+            4. Server records committed chunks and checksums.
+            5. Client reconnects and queries upload status.
+            6. Client uploads only missing chunks.
+            7. Client completes the multipart upload.
+
+            One correction: maintain a manifest of committed parts, not just a single committed offset. Chunks may finish out of order.
+
+
+            3. Preventing partial object visibility
+            Correct.
+
+            Your state machine could be:
+
+            INITIATED → UPLOADING → COMMITTING → COMPLETED
+
+            The object should become visible only after all required chunks have been persisted and validated.
+
+            Also consider an ABORTED state and garbage collection of incomplete multipart uploads.
+
+
+            4. Listing billions of objects
+            You said paginated APIs. That's necessary, but pagination itself doesn't solve the underlying scalability problem.
+
+            The important question is: How do you efficiently find the next page?
+
+            For example, maintain an ordered index:
+
+            (BucketId, ObjectKey)
+
+            Then use keyset pagination:
+            GET /objects?bucket=B1&prefix=photos/
+                &continuationToken=last_seen_key
+                &limit=1000
+
+
+            Avoid offset pagination because large offsets become expensive.
+
+            The continuation token should ideally encode the last evaluated key and relevant partition/shard information.
+
+
+            Rebalancing when adding nodes
+            Your answer is directionally right: add a few nodes, rebalance incrementally.
+
+            I'd expand it:
+            - Use consistent hashing or a placement-group abstraction.
+            - Calculate which data needs to move.
+            - Migrate incrementally.
+            - Continue serving reads and writes during migration.
+            - Verify checksums after migration.
+            - Update placement metadata.
+            - Retire old replicas only after the new copies are durable.
+            One additional challenge: how do you prevent concurrent writes from being lost while an object is being migrated?
+
+            You need a mechanism to coordinate writes, such as versioned manifests, fencing tokens or a migration protocol that tracks changes during copying.
+
+
+            6. Versioning and delete markers
+            Your metadata-table approach is correct.
+
+            I'd model it like this:
+            Bucket	Key	Version ID	State
+            B1	photo.jpg	V1	Previous
+            B1	photo.jpg	V2	Previous
+            B1	photo.jpg	V3	Current
+            B1	photo.jpg	V4	Delete marker
+
+            The object data itself can be immutable. A new upload creates a new version and metadata points to the current version.
+
+            This makes versioning considerably easier than modifying existing object data.
+
+
+            How erasure coding works
+            Instead of storing three complete copies, we divide the data into smaller fragments and generate additional parity fragments.
+
+            A common example is 6+3 erasure coding.
+            - 6 data fragments.
+            - 3 parity fragments.
+            - Total 9 fragments.
+            You can reconstruct the original data using any 6 of the 9 fragments.
+            '
+
+            The parity fragments are mathematically calculated from the data fragments. They are not simply copies.
+            3. What happens when nodes fail?
+
+            Suppose Node 2, Node 5 and Node 8 fail.
+            Before failure
+            D1
+
+
+            D2
+
+
+            D3
+
+
+            D4
+
+
+            D5
+
+
+            D6
+
+
+            P1
+
+
+            P2
+
+
+            P3
+
+
+
+            After failure
+            D1
+            Available
+
+
+            D2
+            Failed
+
+
+            D3
+            Available
+
+
+            D4
+            Available
+
+
+            D5
+            Failed
+
+
+            D6
+            Available
+
+
+            P1
+            Available
+
+
+            P2
+            Failed
+
+
+            P3
+            Available
+
+            The storage system can mathematically reconstruct the original 100 MB object.
+            This is the key property: you don't need all fragments to reconstruct the original data.
+            4. Storage overhead comparison
+            For the same 100 MB object:
+            Technique	Storage required	Failure tolerance
+            3x replication	300 MB	2 node failures
+            6+3 erasure coding	150 MB	3 fragment failures

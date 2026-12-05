@@ -1,0 +1,51 @@
+Email Protocols
+
+    SMTP - Standard mail transfer protocol for sending mails from one server to another server
+
+    Post office protocol (PoP) and Internet Mail Access Protocol ( IMAP) is the standard protocol for retrieving emails
+    PoP - standard nauk protocl to recive and download an email from a remote server to your local machine
+
+
+    DNS is used to look mail exchange (mx) for ecipients domain
+
+    Attachments are part of email message. Encrypted using base64 encoding
+
+    Traditionallly emails were stored in file structyre..As volume grew difficult to store in file directory.
+
+
+    Browser -> emailfeedservice
+
+                send email ->emailservice - validate email size , addresss ->  queue -> consumen -> SMTP serveer - looks up - delivers - retry/other failure handling
+
+                Feedservice -> getEmails -> email Metdata db + attachmment ( object storage)
+
+                                        -> Cache of most recent
+                               Feed refresh - incoming email - pushed through websockets or long pulls
+
+                RecieveningEmails -> SMTP server -> validation -> incoming queue -> real time server - pushed to active cliens
+                        Spam /No Spam
+
+
+                 Mail Entiy
+
+                    From
+                       To
+                       Subject
+                       Body
+                       Attachemnt
+                       Category
+                       isRead
+
+
+                      Search index are created in asyn crecieve email flow
+
+                      reciever email -> kafka - add to index
+
+                    SearchAndFilter -> metadataindexed into search system
+
+
+                    Email server to avoud spanning
+                        consistent ip address
+                        Known email domail
+                        Feedback mechanishm with ISP providers
+
